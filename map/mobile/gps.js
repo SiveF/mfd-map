@@ -2,7 +2,7 @@
    map/mobile/gps.js  -  MIN POSITION. Geolocation + kompass + lager (pil i
    fardriktningen, prick utan riktning, noggrannhetscirkel). GPS kraver https (eller localhost).
 
-     const g = MapGps(view, { color, outline, onFix(), onError(text), compassTurn() -> grader })
+     const g = MapGps(view, { color, outline, onFix(), onError(text), compassTurn() -> grader, anchor() -> andel av hojden })
      g.setOn(pa)                 -> maste anropas fran ett knapptryck (iOS fragar om lov)
      g.on() / g.pos()            -> { lat, lon, acc (m), t (ms), heading (grader, null om okand) } | null
      g.setFollow(b)              -> kartan centreras pa positionen och vrids sa att riktningen ar uppat
@@ -52,22 +52,26 @@
     }
     // Riktningen uppat. Under ~2 graders andring ligger kartan still, annars darrar den med kompassen.
     function aim(){
-      if(!follow || !pos || pos.heading == null) return;
+      if(!follow || !pos || pos.heading == null) return false;
       const r = -pos.heading * Math.PI / 180;
-      if(Math.abs(Math.sin((r - view.rot) / 2)) > 0.017) view.setRotation(r);
+      if(Math.abs(Math.sin((r - view.rot) / 2)) <= 0.017) return false;
+      view.setRotation(r);                             // kring mitten: positionen maste laggas pa ankaret igen
+      return true;
     }
     // Bara forsta gangen hoppar utzoomad karta in, sa att man kan zooma ut medan den foljer.
     function center(){
       view.setCenter(pos.lon, pos.lat, jump && view.zoom < 12 ? 14 : view.zoom);
       jump = false;
       aim();
+      const a = o.anchor ? o.anchor() : 0.5;           // positionens hojd: mitten, eller langre ner (DRIVING)
+      if(a !== 0.5) view.panBy(0, (a - 0.5) * view.h);
     }
     function onOrient(ev){
       // iOS: webkitCompassHeading (0 = norr, medurs). Ovriga: deviceorientationabsolute.
       const h = ev.webkitCompassHeading != null ? ev.webkitCompassHeading : ev.absolute && ev.alpha != null ? 360 - ev.alpha : null;
       if(h == null) return;
       compass = h + (o.compassTurn ? o.compassTurn() : 0);   // innehallets overkant, inte telefonens
-      if(pos && !pos.moving){ pos.heading = h; aim(); view.redraw(); }
+      if(pos && !pos.moving){ pos.heading = h; if(aim()) center(); view.redraw(); }
     }
     function listenCompass(){
       if(listening) return;

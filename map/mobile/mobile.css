@@ -24,7 +24,7 @@ input{ -webkit-user-select:text; user-select:text; }
 /* Harkorsets koordinat (fontstorleken raknas i app.js). Under den min position och vald punkt. */
 #m-hud{ position:absolute; z-index:2; left:calc(8px + var(--sa-l)); right:calc(8px + var(--sa-r)); top:calc(8px + var(--sa-t)); pointer-events:none;
         line-height:1.15; -webkit-text-stroke:3px var(--bg); paint-order:stroke fill; }
-#m-center{ white-space:nowrap; overflow:hidden; }
+#m-center{ white-space:nowrap; overflow:hidden; min-height:1.15em; }   /* DRIVING utan vagnamn: tom rad, inget hopp */
 #m-pos, #m-sel{ font-size:17px; letter-spacing:1px; }
 #m-pos{ color:var(--c-green); }
 #m-sel{ color:var(--c-blue); white-space:pre-line; overflow-wrap:anywhere; }

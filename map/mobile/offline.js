@@ -3,6 +3,7 @@
    letar i alla cachar, sa sparade omraden rensas inte av LM-cachens tak.
      MapOffline.raster(l) / .dem(url, max) / .gpkg(url, max) / .vt(tilejson, max) -> Promise<kalla>
        kalla = { max, key(z, x, y), get(z, x, y) -> Promise<Response | null> }  null = rutan finns inte
+       kalla.fixed = sparas alltid till just den nivan, oavsett Z (raknas mot taket som de andra)
      MapOffline.count(kallor, box, Z)  -> antal rutor niva 0..Z   box = { w, e, s, n } (grader)
      MapOffline.depth(kallor, box, tak) -> hogsta Z som ryms under taket (-1 = inte ens niva 0)
      MapOffline.save(kallor, box, Z, steg(klara, alla, fel)) -> { cancel(), done: Promise<{ ok, fail, full }> }
@@ -18,10 +19,12 @@
     const Y = function(lat){ const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n; };
     return [c(X(b.w)), c(X(b.e)), c(Y(b.n)), c(Y(b.s))];
   }
+  // kallans djupaste niva: fast (fixed, t.ex. vagar 14 och hojd 15 for DRIVING) eller kartans Z, aldrig over max
+  const top = function(s, Z){ return Math.min(s.fixed ?? Z, s.max); };
   function count(srcs, b, Z){
     let t = 0;
     srcs.forEach(function(s){
-      for(let z = 0; z <= Math.min(Z, s.max); z++){ const r = range(b, z); t += (r[1] - r[0] + 1) * (r[3] - r[2] + 1); }
+      for(let z = 0; z <= top(s, Z); z++){ const r = range(b, z); t += (r[1] - r[0] + 1) * (r[3] - r[2] + 1); }
     });
     return t;
   }
@@ -67,7 +70,7 @@
   function save(srcs, b, Z, step){
     const jobs = [];
     srcs.forEach(function(s, k){
-      for(let z = 0; z <= Math.min(Z, s.max); z++){
+      for(let z = 0; z <= top(s, Z); z++){
         const r = range(b, z);
         for(let x = r[0]; x <= r[1]; x++) for(let y = r[2]; y <= r[3]; y++) jobs.push([s, z, x, y, k]);
       }

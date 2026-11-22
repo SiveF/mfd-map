@@ -3,15 +3,16 @@
    tva fingrar = nypa (zoom) + vrida + flytta, kort tryck = onTap.
    MapView rors inte - datorns musstyrning ligger kvar dar.
 
-     MapTouch(view, { tap(p), moved(), grab(p), lock(), local(x, y), bar, edges() })   moved = ett finger flyttade kartan
+     MapTouch(view, { tap(p), moved(), grab(p), lock(), anchor(), local(x, y), bar, edges() })   moved = ett finger flyttade kartan
      local(x, y) -> { x, y }: fingrets skarmpunkt i kartans koordinater (vriden app, MapTouch.unturn)
      lock() -> { noRot, noPan }: tva fingrar far inte vrida / flytta (da zoomar de kring mitten)
+     anchor() -> { x, y } | null: punkten som kantsvepet och noPan-nypningen zoomar kring (null = mitten)
      grab(p) -> { move(p), up() } | null: verktyg (skissen) tar ett fingers drag. Fragas forst
      nar fingret flyttat sig, sa en nypning som borjar med ett finger inte ritar nagot.
      Kantsvep med en hand: nedre halvan av hogerkanten zoomar, bottenkanten vrider (inte vid lock().noRot).
      Galler bara svep LANGS kanten som borjar i zonen; allt annat ar vanlig karta och tryck ar tryck.
      bar = knappraden under kartan (dess knappar tacker bottenkanten), edges() -> false stanger av svepen.
-     MapTouch.pair(view, s, a, b, lock)    ett steg i tvafingersgesten (testas i map/check.js)
+     MapTouch.pair(view, s, a, b, lock, anchor)    ett steg i tvafingersgesten (testas i map/check.js)
 
    Vridningen slapps forst nar fingrarna vridit 8 grader tillsammans - annars
    vrider sig kartan vid varje nypning.
@@ -25,17 +26,19 @@
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1,
              ang: Math.atan2(b.y - a.y, b.x - a.x), rotOn: false, acc: 0 };
   }
-  // Punkten under fingrarnas mittpunkt foljer med genom zoom och vridning.
-  function pair(v, s, a, b, lock){
-    const n = pairState(a, b), ll = v.toLonLat(s.x, s.y);
+  // Punkten under fingrarnas mittpunkt foljer med genom zoom och vridning. noPan: punkten under
+  // ankaret ligger still (utan ankare: mitten).
+  function pair(v, s, a, b, lock, anchor){
+    const n = pairState(a, b), pin = lock && lock.noPan ? anchor : n;
+    const ll = pin === n ? v.toLonLat(s.x, s.y) : pin && v.toLonLat(pin.x, pin.y);
     let da = n.ang - s.ang;
     if(da > Math.PI) da -= 2 * Math.PI; else if(da < -Math.PI) da += 2 * Math.PI;
     s.acc += da;
     if(!s.rotOn && Math.abs(s.acc) >= ROT_START) s.rotOn = true;
     v.zoom = Math.max(v.minZoom, Math.min(v.maxZoom, v.zoom + Math.log2(n.d / s.d)));
     if(s.rotOn && !(lock && lock.noRot)) v.setRotation(v.rot + da);
-    if(lock && lock.noPan) v.redraw();
-    else{ const p = v.toScreen(ll.lon, ll.lat); v.panBy(n.x - p.x, n.y - p.y); }
+    if(pin){ const p = v.toScreen(ll.lon, ll.lat); v.panBy(pin.x - p.x, pin.y - p.y); }
+    else v.redraw();
     s.x = n.x; s.y = n.y; s.d = n.d; s.ang = n.ang;
   }
 
@@ -48,8 +51,11 @@
     return null;
   }
   // Uppat = in. Vridningen foljer fingret: kartans nederkant dras at samma hall.
-  function edgeMove(v, kind, a, b){
-    if(kind === 'zoom') v.zoomBy((a.y - b.y) / ZOOM_PX);
+  function edgeMove(v, kind, a, b, o){
+    if(kind === 'zoom'){
+      const d = (a.y - b.y) / ZOOM_PX, c = o.anchor && o.anchor();
+      if(c) v.zoomBy(d, c.x, c.y); else v.zoomBy(d);
+    }
     else v.rotateBy((a.x - b.x) / ROT_PX * Math.PI / 180);
   }
 
@@ -77,7 +83,7 @@
     c.addEventListener('touchmove', function(ev){
       ev.preventDefault();
       if(two && ev.touches.length === 2){
-        pair(v, two, xy(ev.touches[0]), xy(ev.touches[1]), o.lock && o.lock());
+        pair(v, two, xy(ev.touches[0]), xy(ev.touches[1]), o.lock && o.lock(), o.anchor && o.anchor());
       }
       else if(one && ev.touches.length === 1){
         const p = xy(ev.touches[0]);
@@ -87,7 +93,7 @@
           tap = null;
         }
         if(stroke){ stroke.move(p); v.redraw(); one = p; }
-        else if(edge){ edgeMove(v, edge, one, p); one = p; }
+        else if(edge){ edgeMove(v, edge, one, p, o); one = p; }
         else if(!tap){ v.panBy(p.x - one.x, p.y - one.y); if(o.moved) o.moved(); one = p; }
       }
     }, { passive: false });
@@ -117,7 +123,7 @@
           kind = edgeKind(v, s, p, o);
           if(!kind){ s = null; return; }
         }
-        if(kind){ ev.preventDefault(); edgeMove(v, kind, s, p); s = p; }
+        if(kind){ ev.preventDefault(); edgeMove(v, kind, s, p, o); s = p; }
       }, { passive: false });
       const barEnd = function(ev){ if(kind) ev.preventDefault(); s = kind = null; };
       o.bar.addEventListener('touchend', barEnd, { passive: false });
