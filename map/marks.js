@@ -69,6 +69,7 @@
     const roadOf = { transit: 'rail', raceway: 'minor', busway: 'minor', bus_guideway: 'minor' };
     const roads = root.MapLayers.vtLines(vt, { id: 'roads', layer: 'transportation', visible: false, scale: lineK,
       styles: function(p){ const c = roadOf[p.class] || p.class; return ROAD[c] ? c : null; }, style: ROAD });
+    roads.style = ROAD;                                // telefonen byter farger har (ritas om efter invalidate)
     // NAMES: orter (ner till enstaka gardar), vattennamn och toppar med hojd - ovanpa allt kartinnehall.
     const names = root.MapLayers.vtNames(vt, { id: 'names', visible: false,
       colors: { text: P.white, dim: tint(.75), water: P.blue, outline: P.bg } });

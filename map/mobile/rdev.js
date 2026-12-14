@@ -2,7 +2,7 @@
    Indata: prov var 10:e m (x,y i meter, s = stracka, z = hojd eller null, wood = skog vid vagen).
      MapRdev.geom(prof, cls) -> [{ R, S } | null]   R = kurvradie (m), S = sikt (m); null = hojd saknas inom sikten
      MapRdev.force(v, g)     -> g-kraft: storsta av sidokraften v2/R och bromsen som kravs for att stanna inom sikten
-     MapRdev.color(g, P)     -> 0 g gron, 0.4 g gul, 0.8 g rod */
+     MapRdev.color(g, P, grus) -> 0 g gron, 0.4 g gul, 0.8 g rod; grus: 0.25 g gul, 0.5 g rod (halften sa bra grepp) */
 (function(root){
   'use strict';
 
@@ -15,6 +15,7 @@
   var STEP_M = 10;              // provavstand (m)
   var WIDTH = { motorway: 11, trunk: 9, primary: 8, secondary: 7, tertiary: 6, minor: 5, service: 4, track: 3 };   // m, for skogen i kurvan
   var YELLOW_G = 0.4, RED_G = 0.8;
+  var GRAVEL = 0.5 / 0.8;       // grus: friktion 0.5 mot asfaltens 0.8 - samma kraft ar narmare gransen
 
   // cirkelradie genom i-h, i, i+h (h = SMOOTH_M/2 i provsteg); rak, nollangd eller kant => Infinity
   function radius(pts, i){
@@ -64,7 +65,8 @@
   function brakeG(v, S){ var free = S - v * REACT_S; return v <= 0 ? 0 : free > 0 ? v * v / (2 * free) / G : Infinity; }
   function force(v, g){ return Math.max(latG(v, g.R), brakeG(v, g.S)); }
 
-  function color(g, P){
+  function color(g, P, gravel){
+    if (gravel) g /= GRAVEL;
     var rgb = root.MapMarks.rgbOf, R = rgb(P.red), Y = rgb(P.yellow), Gn = rgb(P.green), a, b, t;
     if (g >= RED_G) return 'rgb(' + R.join(',') + ')';
     if (g <= YELLOW_G){ a = Gn; b = Y; t = g / YELLOW_G; }
@@ -72,6 +74,6 @@
     return 'rgb(' + a.map(function(v, k){ return Math.round(v + (b[k] - v) * t); }).join(',') + ')';
   }
 
-  root.MapRdev = { G: G, REACT_S: REACT_S, EYE: EYE, OBJ: OBJ, SMOOTH_M: SMOOTH_M, WIDTH: WIDTH, YELLOW_G: YELLOW_G, RED_G: RED_G,
+  root.MapRdev = { G: G, REACT_S: REACT_S, EYE: EYE, OBJ: OBJ, SMOOTH_M: SMOOTH_M, WIDTH: WIDTH, YELLOW_G: YELLOW_G, RED_G: RED_G, GRAVEL: GRAVEL,
                    radius: radius, sight: sight, geom: geom, latG: latG, brakeG: brakeG, force: force, color: color };
 })(typeof window !== 'undefined' ? window : globalThis);

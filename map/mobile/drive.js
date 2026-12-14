@@ -17,6 +17,7 @@
   var VT_TILES = 60;            // egen vektorcache (appens delas av lagren)
   var GRAPH_TILES = 300;        // fler rutor i grafen = borja om (minne pa iOS)
   var RDEV_MAX_AGE_MS = 10000;  // aldre RDEV ritas inte (en hojd eller ruta som drojer: hellre inget an fel)
+  var UNPAVED_IF_EMPTY = { minor: 1, tertiary: 1, service: 1, track: 1 };   // okand belaggning = grus pa dessa
   var LEVEL = { bridge: 1, tunnel: 1 };   // bro/tunnel: hojddatan ser marken under/over vagen - rak hojd i stallet
   var PT_CACHE = 4000;          // hojd + skog per avrundad punkt
   var PT_ROUND = 16;            // enheter (ca 5 m) - avrundningen i cachen
@@ -41,6 +42,8 @@
     var n = fwd(A) > fwd(B) ? A : B, dead = n.edges.length === 1 && !n.clip;
     return Math.max(0, Math.min(ahead, dead ? last.s : last.s - TAIL_M));
   }
+
+  function gravel(e){ return e.surface === 'unpaved' || (!e.surface && !!UNPAVED_IF_EMPTY[e.cls]); }
 
   // bro/tunnel (lev[i]): hojden gar rakt mellan narmaste kanda vaghojd fore och efter; bara ena sidan = den hojden.
   // Ingen kand hojd pa nagon sida = null (ritas inte). Ingen skog pa en bro eller i en tunnel.
@@ -168,6 +171,7 @@
       // klass och belaggning fore forsta await: D.clear() kan byta grafen medan vi vantar
       var cls = pts.map(function(p){ return G.edges[p.edge].cls; });
       var lev = pts.map(function(p){ return !!LEVEL[G.edges[p.edge].brunnel]; });
+      var grv = pts.map(function(p){ return gravel(G.edges[p.edge]); });
       for (var t in tl){                                   // skogen avkodas en ruta per macrotask, inte alla i utspridningen
         var xy = t.split(','), tile = await vt.get(Z, +xy[0], +xy[1]).catch(function(){ return null; });
         if (tile && !woodOf.has(tile)){ woods(tile); await tick(); }
@@ -175,7 +179,7 @@
       var q = await Promise.all(pts.map(function(p){ return pointData(p.X, p.Y); }));
       var prof = levelBrunnels(pts.map(function(p, i){ return { x: p.X * mpu, y: p.Y * mpu, s: p.s, z: q[i] ? q[i].z : null, wood: !!(q[i] && q[i].wood) }; }), lev);
       return { pts: pts.map(function(p){ var l = RN.toLonLat(p.X, p.Y); return { lon: l.lon, lat: l.lat, s: p.s, X: p.X, Y: p.Y }; }),
-               g: root.MapRdev.geom(prof, cls), lim: lim };
+               g: root.MapRdev.geom(prof, cls), gravel: grv, lim: lim };
     }
 
     // ---- en fix i taget; kommer fler medan vi raknar galler bara den senaste ----
@@ -272,7 +276,7 @@
         ctx.lineWidth = pass[0];
         for (var i = i0; i + 1 < ps.length && rd.pts[i + 1].s <= rd.lim + 1e-6; i++){
           if (rd.g[i] == null) continue;                              // okand hojd inom sikten: rita inget
-          ctx.strokeStyle = pass[1] ? root.MapRdev.color(root.MapRdev.force(sp, rd.g[i]), o.P) : o.P.bg;
+          ctx.strokeStyle = pass[1] ? root.MapRdev.color(root.MapRdev.force(sp, rd.g[i]), o.P, rd.gravel[i]) : o.P.bg;
           ctx.beginPath(); ctx.moveTo(ps[i].x, ps[i].y); ctx.lineTo(ps[i + 1].x, ps[i + 1].y); ctx.stroke();
         }
       });
@@ -325,6 +329,7 @@
   MapDrive.dendSearch = dendSearch;
   MapDrive.rdStart = rdStart;
   MapDrive.levelBrunnels = levelBrunnels;
+  MapDrive.gravel = gravel;
   MapDrive.VT_Z = Z; MapDrive.DEM_Z = DEM_Z;    // OFFL sparar vagar och hojd pa just dessa nivaer
 
   root.MapDrive = MapDrive;

@@ -144,6 +144,8 @@
       refreshBar();
     } });
   view.addLayer(ML.topoLines);
+  // ROAD utan gult/rott: de fargerna betyder RDEV pa telefonen. De stora vagarna skiljs at med bredden.
+  ['primary', 'trunk', 'motorway'].forEach(function(k){ ML.roads.style[k].stroke = P.white; });
   const roadsC = view.addLayer(MapLayers.cached([ML.roads], { id: 'roadsC' }));
   const grid = view.addLayer(MapLayers.grid({ id: 'grid', stroke: tint(.22), visible: false }));
   const mgrs = view.addLayer(MapLayers.mgrs({ id: 'mgrs', stroke: tint(.3), index: tint(.6), label: P.white, outline: P.bg, visible: false }));
