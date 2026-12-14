@@ -2,22 +2,22 @@
      const D = MapDrive(view, { tilejson, dem: { url }, P, fmtKm(m) -> text })
      const D = MapDrive(view, { ..., onRoad() })   onRoad: aktiv vag matchad (vagnamnet kan ha bytts)
      D.fix(gps.pos())      -> hamtar mittrutan, matchar aktiv vag, sedan grannrutorna och RDEV/DEND i egna slingor
-     D.setRdev(b) / D.rdev(), D.setDend(b) / D.dend(), D.roadName() -> 'ref  namn' | '', D.clear()
+     D.setRdev(b) / D.rdev(), D.setRange(m) / D.range() (RDEV:s langd framat), D.setDend(b) / D.dend(), D.roadName() -> 'ref  namn' | '', D.clear()
    Lagren 'rdev' och 'dend' laggs till i vyn dar MapDrive skapas (under ortnamnen).
    ponytail: allt kor i appens trad (vald losning). Mellan varje vektorruta som laggs in i grafen
    lamnas tradens tur (setTimeout 0); Web Worker om det anda hackar. */
 (function(root){
   'use strict';
   var Z = 14, EXT = 4096;
-  var AHEAD_M = 750;            // RDEV ritas sa har langt fram
-  var SAMPLE_M = 900;           // ... men provas langre, sa att sikten inte krymper till 0 dar ritningen slutar
-  var TAIL_M = 150;             // tar datan slut (ruta saknas) ritas inte de sista 150 m
+  var AHEAD_M = 750;            // RDEV ritas sa har langt fram (D.setRange, OPTN RNG)
+  var TAIL_M = 150;             // provas 150 m langre an det som ritas (sikten krymper till 0 dar provet slutar);
+                                // tar datan slut (ruta saknas) ritas inte de sista 150 m
   var STEP_M = 10;              // prov var 10:e m
   var DEM_Z = 15;               // z15 (ca 5 m/px) racker for kron; z16 ar fyra ganger sa manga rutor
   var VT_TILES = 60;            // egen vektorcache (appens delas av lagren)
   var GRAPH_TILES = 300;        // fler rutor i grafen = borja om (minne pa iOS)
   var RDEV_MAX_AGE_MS = 10000;  // aldre RDEV ritas inte (en hojd eller ruta som drojer: hellre inget an fel)
-  var UNPAVED_IF_EMPTY = { minor: 1, tertiary: 1, service: 1, track: 1 };   // okand belaggning = grus pa dessa
+  var LEVEL = { bridge: 1, tunnel: 1 };   // bro/tunnel: hojddatan ser marken under/over vagen - rak hojd i stallet
   var PT_CACHE = 4000;          // hojd + skog per avrundad punkt
   var PT_ROUND = 16;            // enheter (ca 5 m) - avrundningen i cachen
   var DEND_ZOOM = 13, DEND_PX = 30;
@@ -26,22 +26,38 @@
 
   var tick = function(v){ return new Promise(function(r){ setTimeout(r, 0, v); }); };
 
-  // Stracka (m) som far ritas av provet pts (G.ahead over SAMPLE_M). Hela provet: AHEAD_M. Slutar det tidigt
+  // Stracka (m) som far ritas av provet pts (G.ahead over ahead + TAIL_M). Hela provet: ahead. Slutar det tidigt
   // vid en klippt kantnod (grannrutan saknas, vagen fortsatter) ritas inte sista TAIL_M - sikten ar falskt kort dar.
   // Bara en riktig aterv.gard (slutnoden har ingen annan kant och ar inte klippt) behaller sin laga fart: dar maste
   // man stanna. Annat stopp (klippt, eller promenaden har gatt alla kanter, t.ex. runt en namngiven rondell) = trimma.
-  function drawLen(G, pts){
+  function drawLen(G, pts, ahead){
     var last = pts[pts.length - 1];
+    if (ahead == null) ahead = AHEAD_M;
     if (!last) return 0;
-    if (last.s >= SAMPLE_M - 1e-6) return AHEAD_M;
+    if (last.s >= ahead + TAIL_M - 1e-6) return ahead;
     // slutnoden = den ande av sista kanten som ligger langst fram i fardriktningen (forra provet -> sista)
     var e = G.edges[last.edge], A = G.nodes.get(e.a), B = G.nodes.get(e.b), q = pts[pts.length - 2] || last;
     var fwd = function(n){ return (n.X - last.X) * (last.X - q.X) + (n.Y - last.Y) * (last.Y - q.Y); };
     var n = fwd(A) > fwd(B) ? A : B, dead = n.edges.length === 1 && !n.clip;
-    return Math.max(0, Math.min(AHEAD_M, dead ? last.s : last.s - TAIL_M));
+    return Math.max(0, Math.min(ahead, dead ? last.s : last.s - TAIL_M));
   }
 
-  function surface(e){ return e.surface === 'unpaved' || (!e.surface && UNPAVED_IF_EMPTY[e.cls]) ? 'unpaved' : 'paved'; }
+  // bro/tunnel (lev[i]): hojden gar rakt mellan narmaste kanda vaghojd fore och efter; bara ena sidan = den hojden.
+  // Ingen kand hojd pa nagon sida = null (ritas inte). Ingen skog pa en bro eller i en tunnel.
+  function levelBrunnels(prof, lev){
+    for (var i = 0; i < prof.length; i++){
+      if (!lev[i]) continue;
+      var j = i; while (j < prof.length && lev[j]) j++;      // i..j-1 = bron
+      var a = prof[i - 1], b = prof[j], za = a && a.z != null ? a.z : null, zb = b && b.z != null ? b.z : null;
+      for (var k = i; k < j; k++){
+        var t = a && b ? (prof[k].s - a.s) / (b.s - a.s) : 0;
+        prof[k].z = za != null && zb != null ? za + (zb - za) * t : za != null ? za : zb;
+        prof[k].wood = false;
+      }
+      i = j - 1;
+    }
+    return prof;
+  }
 
   // forsta prov i rd att rita: prov med kortare stracka an bilen kort sedan rd:s start (matchad position X,Y
   // projicerad pa provlinjen) hoppas over, inget ritas bakom bilen. -1 = rd for gammalt, rita inget.
@@ -147,19 +163,19 @@
 
     // ---- RDEV ----
     async function rdevCalc(a, lat){
-      var pts = G.ahead(a, SAMPLE_M, STEP_M), lim = drawLen(G, pts), mpu = RN.metersPerUnit(lat), tl = {};
+      var ah = AHEAD_M, pts = G.ahead(a, ah + TAIL_M, STEP_M), lim = drawLen(G, pts, ah), mpu = RN.metersPerUnit(lat), tl = {};
       pts.forEach(function(p){ tl[Math.floor(p.X / EXT) + ',' + Math.floor(p.Y / EXT)] = 1; });
       // klass och belaggning fore forsta await: D.clear() kan byta grafen medan vi vantar
       var cls = pts.map(function(p){ return G.edges[p.edge].cls; });
-      var sur = pts.map(function(p){ return surface(G.edges[p.edge]); });
+      var lev = pts.map(function(p){ return !!LEVEL[G.edges[p.edge].brunnel]; });
       for (var t in tl){                                   // skogen avkodas en ruta per macrotask, inte alla i utspridningen
         var xy = t.split(','), tile = await vt.get(Z, +xy[0], +xy[1]).catch(function(){ return null; });
         if (tile && !woodOf.has(tile)){ woods(tile); await tick(); }
       }
       var q = await Promise.all(pts.map(function(p){ return pointData(p.X, p.Y); }));
-      var prof = pts.map(function(p, i){ return { x: p.X * mpu, y: p.Y * mpu, s: p.s, z: q[i] ? q[i].z : null, wood: !!(q[i] && q[i].wood) }; });
+      var prof = levelBrunnels(pts.map(function(p, i){ return { x: p.X * mpu, y: p.Y * mpu, s: p.s, z: q[i] ? q[i].z : null, wood: !!(q[i] && q[i].wood) }; }), lev);
       return { pts: pts.map(function(p){ var l = RN.toLonLat(p.X, p.Y); return { lon: l.lon, lat: l.lat, s: p.s, X: p.X, Y: p.Y }; }),
-               v: root.MapRdev.speeds(prof, cls, sur, root.MapRdev.CONF), lim: lim };
+               g: root.MapRdev.geom(prof, cls), lim: lim };
     }
 
     // ---- en fix i taget; kommer fler medan vi raknar galler bara den senaste ----
@@ -249,13 +265,14 @@
       var i0 = rdStart(rd, A.X + (B.X - A.X) * at.t, A.Y + (B.Y - A.Y) * at.t, Date.now());
       if (i0 < 0) return;
       var ps = rd.pts.map(function(p){ return v.toScreen(p.lon, p.lat); });
+      var sp = lastPos && lastPos.speed > 0 ? lastPos.speed : 0;   // farten nu: fargen foljer gasen direkt
       ctx.save();
       ctx.lineCap = 'square';
       [[9, null], [7, true]].forEach(function(pass){                 // forst 1 px svart kant, sedan farg
         ctx.lineWidth = pass[0];
         for (var i = i0; i + 1 < ps.length && rd.pts[i + 1].s <= rd.lim + 1e-6; i++){
-          if (rd.v[i] == null) continue;                              // okand fart: rita inget
-          ctx.strokeStyle = pass[1] ? root.MapRdev.color(rd.v[i] * 3.6, o.P) : o.P.bg;
+          if (rd.g[i] == null) continue;                              // okand hojd inom sikten: rita inget
+          ctx.strokeStyle = pass[1] ? root.MapRdev.color(root.MapRdev.force(sp, rd.g[i]), o.P) : o.P.bg;
           ctx.beginPath(); ctx.moveTo(ps[i].x, ps[i].y); ctx.lineTo(ps[i + 1].x, ps[i + 1].y); ctx.stroke();
         }
       });
@@ -292,6 +309,8 @@
       },
       setRdev: function(b){ on.rdev = !!b; if (!on.rdev) rd = null; else if (lastPos) D.fix(lastPos); view.redraw(); },
       rdev: function(){ return on.rdev; },
+      setRange: function(m){ AHEAD_M = m; if (on.rdev && lastPos) aheadRun(); },
+      range: function(){ return AHEAD_M; },
       setDend: function(b){ on.dend = !!b; if (!on.dend) dendReset(); else dendRun(); view.redraw(); },
       dend: function(){ return on.dend; },
       roadName: function(){
@@ -305,7 +324,7 @@
   MapDrive.drawLen = drawLen;
   MapDrive.dendSearch = dendSearch;
   MapDrive.rdStart = rdStart;
-  MapDrive.surface = surface;
+  MapDrive.levelBrunnels = levelBrunnels;
   MapDrive.VT_Z = Z; MapDrive.DEM_Z = DEM_Z;    // OFFL sparar vagar och hojd pa just dessa nivaer
 
   root.MapDrive = MapDrive;

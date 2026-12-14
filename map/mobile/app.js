@@ -71,10 +71,10 @@
   MapGpkg.diskTiles = 4000;                              // ~100 MB sparade kartrutor
   if(ui.lm) MapGpkg.setToken(ui.lm);                     // Lantmateriet-inloggningen, bara pa telefonen
   let ori = ui.ori || 'nup', skCol = ui.skCol || 'white';   // NUP / GPS / FREE, skissens farg
-  // DRIVING (OPTN): kartan foljer bilen, positionen och harkorset pa 70 % av hojden. CONF = MapRdev.CONF.
+  // DRIVING (OPTN): kartan foljer bilen, positionen och harkorset pa 70 % av hojden. RNG = RDEV:s langd framat.
   let driving = !!ui.driving;
   const DRIVE_Y = 0.70;
-  if(ui.conf != null) MapRdev.CONF = ui.conf;
+  const RANGES = [250, 500, 750, 1000, 1500];
   const start = ui.lon != null ? ui : (data && data.view) || { lat: 62, lon: 16, zoom: 4, rot: 0 };
   const fmtDist = function(m){ return MapMarks.fmtDist(m, unit); };
   const fmtAng = function(az){ return MapMarks.fmtAng(az, ang).replace(/\D/g, ''); };   // bara siffrorna
@@ -676,14 +676,17 @@
       inp.focus();
     },
     optn: function(el){
-      // DRIVING overst, CONF (MapRdev.CONF, steg 0.1) bara nar det ar pa
+      // DRIVING overst, RNG (RDEV:s langd framat, m) bara nar det ar pa
       const dr = rowsEl(el, 'm-grid');
       button(dr, 'DRV', '', toggle(driving), function(){ setDriving(!driving); again(); });
       if(driving){
-        const conf = function(d){ MapRdev.CONF = ui.conf = Math.max(0, Math.min(1, Math.round(MapRdev.CONF * 10 + d) / 10)); again(); };
-        button(dr, 'CONF', MapRdev.CONF.toFixed(1));
-        button(dr, '▼', '', '', function(){ conf(-1); });
-        button(dr, '▲', '', '', function(){ conf(1); });
+        const rng = function(d){
+          const k = Math.max(0, Math.min(RANGES.length - 1, RANGES.indexOf(drive.range()) + d));
+          drive.setRange(ui.range = RANGES[k]); again();
+        };
+        button(dr, 'RNG', String(drive.range()));
+        button(dr, '▼', '', '', function(){ rng(-1); });
+        button(dr, '▲', '', '', function(){ rng(1); });
       }
       const c = rowsEl(el, 'm-grid');
       c.style.marginTop = '14px';
@@ -838,6 +841,7 @@
   }
   if(ui.on) draw.setActiveSet({ on: ui.on });
   // Sparat DRIVING: GPS pa direkt (som setDriving), RDEV/DEND som de var
+  if(RANGES.indexOf(ui.range) >= 0) drive.setRange(ui.range);
   drive.setRdev(!!ui.rdev); drive.setDend(!!ui.dend);
   if(driving) gps.setOn(true);
   refreshBar();

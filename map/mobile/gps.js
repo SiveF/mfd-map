@@ -45,7 +45,7 @@
 
     function fix(g){
       const c = g.coords, moving = c.speed != null && c.speed > MOVING && c.heading != null && !isNaN(c.heading);
-      pos = { lat: c.latitude, lon: c.longitude, acc: c.accuracy || 0, t: g.timestamp, moving: moving, heading: moving ? c.heading : compass };
+      pos = { lat: c.latitude, lon: c.longitude, acc: c.accuracy || 0, t: g.timestamp, moving: moving, speed: c.speed, heading: moving ? c.heading : compass };
       if(follow) center();
       else view.redraw();
       if(o.onFix) o.onFix();
