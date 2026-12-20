@@ -618,7 +618,7 @@
       button(keys, BASE_LABEL[base], '', '', function(){
         base = PHONE_BASES[(PHONE_BASES.indexOf(base) + 1) % PHONE_BASES.length]; applyBase(); again();
       });
-      button(keys, 'LAYR', '', choice(layrOpen), function(){ layrOpen = !layrOpen; again(); });
+      button(keys, 'LAYR', '', toggle(layrOpen), function(){ layrOpen = !layrOpen; again(); });
       for(let i = 0; i < 4; i++) button(keys, '').disabled = true;   // lediga platser, fylls senare
     },
     nav: function(el){
