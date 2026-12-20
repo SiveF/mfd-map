@@ -89,12 +89,29 @@ input{ -webkit-user-select:text; user-select:text; }
 .m-btn.warn span{ background:var(--c-yellow); color:var(--bg); padding:3px 3px 0; }
 .m-btn.current{ border-color:var(--c-white); background:rgba(var(--green-rgb),.13); }
 
-/* Helskarmspaneler (over kartan, knappmenyn ligger kvar) */
+/* Paneler (knappmenyn ligger kvar): hela skarmen, eller .drawer */
 #m-panel{ position:absolute; z-index:5; inset:0; background:var(--bg); overflow-y:auto; -webkit-overflow-scrolling:touch;
           padding:calc(10px + var(--sa-t)) calc(10px + var(--sa-r)) 40px calc(10px + var(--sa-l)); }
 #m-panel[hidden]{ display:none; }
+/* Lada: den svarta marginalen vaxer uppat, kartan syns ovanfor. 22 px nederst = GPS-avlasningen och slotarnas traffyta. */
+#m-panel.drawer{ inset:auto 0 0; max-height:60%; padding:10px calc(10px + var(--sa-r)) 22px calc(10px + var(--sa-l)); }
+#m-panel.drawer.top{ inset:0 0 auto; padding:calc(10px + var(--sa-t)) calc(10px + var(--sa-r)) 10px calc(10px + var(--sa-l)); }
+#m-app.menu #m-side{ display:none; }
+#m-app.menu .m-slot::after{ inset:-20px 0 0; }
+/* MAP-menyns sex knappar: kvar langst ner i ladan aven nar lagren rullas */
+.m-keys{ display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; position:sticky; bottom:-22px; background:var(--bg); padding:6px 0 22px; margin-bottom:-22px; }
+#m-app.land .m-keys{ grid-template-columns:repeat(6, 1fr); }
+.m-keys .m-btn{ border-color:var(--green-dim); }
+.m-keys .m-btn.current{ border-color:var(--c-white); }
+/* Ljusstyrkan, dar vansterkantens oversta slot annars ar */
+#m-dim{ position:absolute; z-index:3; left:var(--sa-l); top:calc(70px + var(--m-center-h) + var(--sa-t)); width:48px; text-align:center;
+        font-size:20px; line-height:1; -webkit-text-stroke:3px var(--bg); paint-order:stroke fill; }
+#m-dim[hidden]{ display:none; }
+#m-app.land #m-dim{ top:calc(4px + var(--sa-t)); }
+#m-dim button{ appearance:none; -webkit-appearance:none; display:block; width:48px; height:44px; padding:0 12px; background:none; border:0; touch-action:manipulation; }
+#m-dim svg{ display:block; width:24px; height:14px; overflow:visible; fill:none; stroke:var(--c-white); stroke-width:3; filter:drop-shadow(0 0 2px var(--bg)); }
 .m-head{ font-size:14px; letter-spacing:2px; color:var(--green-dim); margin:14px 0 4px; }
-.m-credit{ font-size:12px; color:var(--green-dim); margin-top:24px; overflow-wrap:anywhere; }
+.m-credit{ font-size:12px; color:var(--green-dim); margin:8px 0 4px; overflow-wrap:anywhere; }
 .m-value{ font-size:22px; letter-spacing:2px; padding:4px; }
 .m-none{ font-size:17px; letter-spacing:1px; padding:4px; }
 .m-rows{ display:flex; flex-direction:column; gap:3px; }

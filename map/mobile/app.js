@@ -67,7 +67,7 @@
   let ui = {};
   try{ ui = JSON.parse(ls.get(KEY_UI)) || {}; }catch(e){ ui = {}; }
   let unit = ui.unit || (data && data.dist) || 'km', ang = ui.ang || (data && data.ang) || 'deg', fmt = ui.fmt || (data && data.fmt) || 'dd';
-  let base = ui.base || 'strt', dim = ui.dim || 10, baseOpen = false;
+  let base = ui.base || 'strt', dim = ui.dim || 10, layrOpen = false;
   MapGpkg.diskTiles = 4000;                              // ~100 MB sparade kartrutor
   if(ui.lm) MapGpkg.setToken(ui.lm);                     // Lantmateriet-inloggningen, bara pa telefonen
   let ori = ui.ori || 'nup', skCol = ui.skCol || 'white';   // NUP / GPS / FREE, skissens farg
@@ -100,17 +100,17 @@
   applyScreen();
   window.addEventListener('resize', applyScreen);
 
-  // Telefonen har bara Lantmateriet (LM, LMGR), SAT och STRT - datorn har alla.
-  const PHONE_BASES = ['lm', 'lmgr', 'sat', 'strt'];
+  // Telefonen har bara SAT, TOPO (Lantmateriet) och STRT - datorn har alla. Ordningen = knappens i MAP-menyn.
+  const BASE_LABEL = { sat: 'SAT', lm: 'TOPO', strt: 'STRT' }, PHONE_BASES = Object.keys(BASE_LABEL);
   const bases = S.bases.map(function(g){ return { head: g.head, maps: g.maps.filter(function(m){ return PHONE_BASES.indexOf(m.id) >= 0; }) }; })
     .filter(function(g){ return g.maps.length; });
   const MAPS = {};
   bases.forEach(function(g){ g.maps.forEach(function(m){ MAPS[m.id] = m; }); });
   const baseLayers = MapLayers.bases(view, MAPS, S.dem, rgbOf(P.white), rgbOf(P.bg));
   const tileStatus = MapLayers.tileStatus(MapDiag, function(l){ const m = MAPS[l.id.replace(/\d+$/, '')]; return m ? m.short : l.id; });
-  if(!MAPS[base]) base = 'strt';
+  if(!MAPS[base]) base = base === 'lmgr' ? 'lm' : 'strt';   // lmgr: fanns till 2026-12
   function applyBase(){
-    const d = MAPS[base].dem ? 1 : 0.06 + (dim - 1) / 9 * 0.94;   // alla rasterkartor
+    const d = 0.06 + (dim - 1) / 9 * 0.94;   // alla rasterkartor
     Object.keys(baseLayers).forEach(function(id){ baseLayers[id].forEach(function(l){ l.visible = id === base; l.dim = d; }); });
     view.redraw();
   }
@@ -486,9 +486,9 @@
   MapDiag.onChange(function(){ refreshBar(); if(panel === 'diag') renderPanel(); });
 
   // ---- OFFL: rita en rektangel, rutorna i den sparas for kartan utan nat (mobile/offline.js) ----
-  // Alla baskartor utom LMGR (LM bara med inloggning) + de lager som ar pa, niva 0 och sa djupt
+  // Alla baskartor (TOPO bara med inloggning) + de lager som ar pa, niva 0 och sa djupt
   // som ryms under taket. Taket galler per kalla, sa fler kallor gar lika djupt.
-  const OFFL_CAP = 5000, OFFL_SKIP = ['lmgr'];        // rutor per kalla och rektangel, ~100-200 MB
+  const OFFL_CAP = 5000;        // rutor per kalla och rektangel, ~100-200 MB
   let offl = null;                                     // { a, b: hornen (lon/lat), job }
   const offlText = function(t){ $('m-offl').textContent = t; $('m-offl').hidden = !t; };
   const cncl = document.createElement('button');
@@ -501,7 +501,7 @@
     offl = on ? { a: null, b: null, job: null } : null;
     $('m-app').classList.toggle('offl', on);
     offlText('');
-    showPanel(on ? null : 'map');
+    showPanel(on ? null : 'optn');
     view.redraw();
   }
   function offlGrab(p){
@@ -511,7 +511,7 @@
   }
   function offlSources(){
     const out = [];
-    Object.keys(MAPS).filter(function(id){ return OFFL_SKIP.indexOf(id) < 0; }).forEach(function(id){
+    Object.keys(MAPS).forEach(function(id){
       (MAPS[id].layers || []).forEach(function(l){
         if(!l.gpkg) out.push(MapOffline.raster(l));
         else if(MapGpkg(l.gpkg).ready()) out.push(MapOffline.gpkg(l.gpkg, l.maxZoom));
@@ -552,16 +552,30 @@
   } });
 
   // ---- Paneler ----
-  function showPanel(name){ panel = name; renderPanel(); refreshBar(); }
+  // MAP och NAV ar lador: den svarta marginalen vaxer uppat och kartan syns. GOTO ligger overst, dar
+  // tangentbordet inte tacker faltet. OPTN och DIAG tacker hela skarmen.
+  const DRAWER = { map: 'drawer', nav: 'drawer', goto: 'drawer top' };
+  function showPanel(name){ panel = name; layrOpen = false; renderPanel(); refreshBar(); }
   function renderPanel(){
     const el = $('m-panel');
     el.hidden = !panel;
+    el.className = DRAWER[panel] || '';
+    $('m-app').classList.toggle('menu', !!DRAWER[panel]);   // kartans knappar till vanster goms
+    $('m-dim').hidden = panel !== 'map';
+    $('m-dim-val').textContent = dim;
     if(!panel) return;
     const top = el.scrollTop;
     el.innerHTML = '';
     PANELS[panel](el);
     el.scrollTop = top;
   }
+  // Skalstocken star ovanpa ladan, aven nar telefonen vrids
+  if(window.ResizeObserver) new ResizeObserver(function(){
+    $('m-lower').style.bottom = DRAWER[panel] === 'drawer' ? $('m-panel').offsetHeight + 'px' : '';
+  }).observe($('m-panel'));
+  const setDim = function(d){ dim = Math.max(1, Math.min(10, dim + d)); applyBase(); again(); };
+  $('m-dim-up').addEventListener('click', function(){ setDim(1); });
+  $('m-dim-dn').addEventListener('click', function(){ setDim(-1); });
   const again = function(){ saveUi(); renderPanel(); refreshBar(); };
   const textEl = function(parent, cls, text){ const d = document.createElement('div'); d.className = cls; d.textContent = text; parent.appendChild(d); return d; };
   const rowsEl = function(parent, cls){ const d = document.createElement('div'); d.className = cls || 'm-rows'; parent.appendChild(d); return d; };
@@ -583,36 +597,29 @@
   const toggle = function(on){ return on ? 'on' : ''; };        // av/pa = vit fyllning runt texten
   const PANELS = {
     map: function(el){
-      const top = rowsEl(el, 'm-grid');
-      button(top, 'BASE', MAPS[base].short, choice(baseOpen), function(){ baseOpen = !baseOpen; renderPanel(); });
-      button(top, 'OFFL', '', '', function(){ setOffl(true); });
-      if(baseOpen){
-        const g = rowsEl(el, 'm-grid');
-        bases.forEach(function(x){ x.maps.forEach(function(m){
-          button(g, m.short, '', choice(m.id === base), function(){ base = m.id; baseOpen = false; applyBase(); again(); });
-        }); });
-      }
-      if(!MAPS[base].dem){
-        const r = rowsEl(el, 'm-grid');
-        button(r, 'DIM', String(dim));
-        button(r, '▼', '', '', function(){ dim = Math.max(1, dim - 1); applyBase(); again(); });
-        button(r, '▲', '', '', function(){ dim = Math.min(10, dim + 1); applyBase(); again(); });
-      }
-      textEl(el, 'm-head', 'LAYERS');
-      const c = rowsEl(el, 'm-grid2');
-      Object.keys(OVERLAYS).forEach(function(k){
-        const o = OVERLAYS[k];
-        button(c, o.label, '', toggle(o.l.visible), function(){ o.set(!o.l.visible); view.redraw(); again(); });
-      });
-      const st = draw.state();
-      if(st.oleats.length){
-        textEl(el, 'm-head', 'OLEAT');
-        const r = rowsEl(el, 'm-grid2');
-        st.oleats.forEach(function(ol){
-          button(r, ol.name, '', toggle(st.on.indexOf(ol.id) >= 0), function(){ draw.toggleOleat(ol.id); ui.on = draw.activeSet().on; again(); });
+      // LAYR: lagren ovanfor knapparna, sa att knapparna star kvar nar ladan vaxer
+      if(layrOpen){
+        const c = rowsEl(el, 'm-grid');
+        Object.keys(OVERLAYS).forEach(function(k){
+          const o = OVERLAYS[k];
+          button(c, o.label, '', toggle(o.l.visible), function(){ o.set(!o.l.visible); view.redraw(); again(); });
         });
+        const st = draw.state();
+        if(st.oleats.length){
+          textEl(el, 'm-head', 'OLEAT');
+          const r = rowsEl(el, 'm-grid2');
+          st.oleats.forEach(function(ol){
+            button(r, ol.name, '', toggle(st.on.indexOf(ol.id) >= 0), function(){ draw.toggleOleat(ol.id); ui.on = draw.activeSet().on; again(); });
+          });
+        }
+        textEl(el, 'm-credit', credits());
       }
-      textEl(el, 'm-credit', credits());
+      const keys = rowsEl(el, 'm-keys');
+      button(keys, BASE_LABEL[base], '', '', function(){
+        base = PHONE_BASES[(PHONE_BASES.indexOf(base) + 1) % PHONE_BASES.length]; applyBase(); again();
+      });
+      button(keys, 'LAYR', '', choice(layrOpen), function(){ layrOpen = !layrOpen; again(); });
+      for(let i = 0; i < 4; i++) button(keys, '').disabled = true;   // lediga platser, fylls senare
     },
     nav: function(el){
       const top = rowsEl(el, 'm-grid');
@@ -690,6 +697,7 @@
         button(dr, '▼', '', '', function(){ rng(-1); });
         button(dr, '▲', '', '', function(){ rng(1); });
       }
+      button(dr, 'OFFL', '', '', function(){ setOffl(true); });
       const c = rowsEl(el, 'm-grid');
       c.style.marginTop = '14px';
       MapCoords.FORMATS.forEach(function(x){

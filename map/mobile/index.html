@@ -44,11 +44,17 @@
       </div>
       <!-- Vanster kant, slot 1 overst, vertikal text. Tomma slots tar inga tryck -->
       <div id="m-side"></div>
+      <!-- MAP-menyn: kartans ljusstyrka pa vansterkantens oversta plats -->
+      <div id="m-dim" hidden>
+        <button id="m-dim-up" aria-label="Brighter"><svg viewBox="0 0 24 14"><path d="M2,12 L12,2 L22,12"/></svg></button>
+        <div id="m-dim-val"></div>
+        <button id="m-dim-dn" aria-label="Dimmer"><svg viewBox="0 0 24 14"><path d="M2,2 L12,12 L22,2"/></svg></button>
+      </div>
       <!-- Syns medan ERSE halls ned -->
       <div id="m-erase" hidden>ERASE</div>
       <!-- OFFL: status medan rutorna sparas -->
       <div id="m-offl" hidden></div>
-      <!-- Helskarmspanel (MAP, NAV, GOTO, OPTN, DIAG) -->
+      <!-- Lada nedifran (MAP, NAV), overst (GOTO) eller hela skarmen (OPTN, DIAG) -->
       <div id="m-panel" hidden></div>
     </div>
     <!-- Slot 1-6: bottenmarginalen -->
