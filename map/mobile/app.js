@@ -26,13 +26,14 @@
   MapDiag.CATALOG.splice(0, MapDiag.CATALOG.length,
     ['JS-01', 'Script error'], ['JS-02', 'Unhandled async error'], ['RES-01', 'File failed to load'], ['FONT-01', 'Font failed to load'],
     ['TILE-01', 'Lantmäteriet: login missing or wrong (OPTN)'], ['TILE-02', 'Map tiles or elevation data unavailable'], ['STOR-02', 'Stored data is corrupt'], ['CRD-02', 'GOTO: invalid coordinate'],
-    ['IMP-01', 'Import failed, previous data kept'], ['SYN-01', 'Could not fetch export from computer, previous data kept'], ['SKC-01', 'Sketch could not be saved'], ['GPS-01', 'No GPS position'],
+    ['IMP-01', 'Import failed, previous data kept'], ['SYN-01', 'Could not fetch export from computer, previous data kept'], ['SKC-01', 'Sketch could not be saved'], ['RTE-01', 'Route could not be saved, storage full'], ['GPS-01', 'No GPS position'],
     ['LOS-01', 'LOS: no elevation data'], ['LOS-02', 'LOS: trees or buildings missing']);
 
   // localStorage kan kasta (privat lage, full lagring).
   const ls = {
     get: function(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } },
     set: function(k, v){ try{ localStorage.setItem(k, v); return true; }catch(e){ return false; } },
+    del: function(k){ try{ localStorage.removeItem(k); }catch(e){} },
   };
 
   // ---- Importerad data + MapStore for MapLists/MapDraw. Bara skissen sparas, for sig. ----
@@ -149,6 +150,27 @@
   const roadsC = view.addLayer(MapLayers.cached([ML.roads], { id: 'roadsC' }));
   const grid = view.addLayer(MapLayers.grid({ id: 'grid', stroke: tint(.22), visible: false }));
   const mgrs = view.addLayer(MapLayers.mgrs({ id: 'mgrs', stroke: tint(.3), index: tint(.6), label: P.white, outline: P.bg, visible: false }));
+  // RTE: vald rutt och pagaende inspelning (streckad), bara i DRIVING. Under RDEV/DEND, blatt = valt som for punkter.
+  const rec = MapRec(ls);
+  const routeSel = function(){ return rec.list().find(function(r){ return r.id === ui.rteId; }) || null; };
+  let rteKey = '', rteLine = [];                       // den valda rutten avkodad en gang
+  view.addLayer({ id: 'rte', visible: true, status: '', draw: function(ctx, v){
+    if(!driving) return;
+    const s = routeSel(), cur = rec.cur();
+    if(rteKey !== (s ? s.id : '')){ rteKey = s ? s.id : ''; rteLine = s ? MapRec.line(s) : []; }
+    const stroke = function(pts, dash){
+      if(pts.length < 2) return;
+      ctx.beginPath();
+      pts.forEach(function(q, i){ const p = v.toScreen(q[1], q[0]); if(i) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y); });
+      ctx.setLineDash([]); ctx.lineWidth = 8; ctx.strokeStyle = P.bg; ctx.stroke();
+      ctx.setLineDash(dash); ctx.lineWidth = 5; ctx.strokeStyle = P.blue; ctx.stroke();
+    };
+    ctx.save();
+    ctx.lineJoin = 'round';
+    stroke(rteLine, []);
+    if(cur) stroke(MapRec.line(cur), [12, 8]);
+    ctx.restore();
+  } });
   // DRIVE: RDEV och DEND under ortnamnen. Km med en decimal under 10, annars heltal, ingen enhet.
   const fmtKm = function(m){ const k = m / 1000; return k < 9.95 ? k.toFixed(1) : String(Math.round(k)); };
   const drive = MapDrive(view, { tilejson: S.vtiles.tilejson, dem: S.dem, P: P, fmtKm: fmtKm, onRoad: function(){ renderHud(); } });
@@ -176,10 +198,12 @@
     upks: function(id){ return lists ? lists.upks(id) : []; } });
   // Harkorset i kartans mitt (koordinaten overst galler dar; DRIVING: 70 % ner), utanfor det en liten vit pil mot norr
   // och, nar kartan flyttats fran min position, ett gront streck mot positionen och en bla pil mot aktiva punkten. 1 px svart runt allt.
-  const crosshair = function(){ return { x: view.w / 2, y: view.h * (driving ? DRIVE_Y : 0.5) }; };
+  // DRIVING: 70 % ned medan kartan ar last mot GPS, annars mitten.
+  const crosshair = function(){ return { x: view.w / 2, y: view.h * (driving && ori === 'gps' ? DRIVE_Y : 0.5) }; };
+  // Last mot GPS: positionen ligger dar harkorset skulle vara, sa det goms (RLR behover det).
   view.addLayer({ id: 'center', visible: true, status: '', draw: function(ctx, v){
     if(draw.sketching()) return;
-    const c = crosshair(), x = c.x, y = c.y, g = gps.pos();
+    const c = crosshair(), x = c.x, y = c.y, g = gps.pos(), locked = ori === 'gps' && !!g && !ruler.active();
     // Streck uppat fran mitten, mellan radierna r0 och r1.
     const bar = function(r0, r1, w, col){
       ctx.fillStyle = P.bg; ctx.fillRect(-w / 2 - 1, -r1 - 1, w + 2, r1 - r0 + 2);
@@ -187,7 +211,7 @@
     };
     ctx.save();
     ctx.translate(x, y);
-    for(let i = 0; i < 4; i++){ bar(3, 16, 1.5, P.white); ctx.rotate(Math.PI / 2); }
+    if(!locked) for(let i = 0; i < 4; i++){ bar(3, 16, 1.5, P.white); ctx.rotate(Math.PI / 2); }
     const s = g && v.toScreen(g.lon, g.lat);
     if(s && Math.hypot(s.x - x, s.y - y) > 38){
       ctx.save();
@@ -205,6 +229,7 @@
       ctx.fillStyle = P.blue; ctx.fill();
       ctx.restore();
     }
+    if(locked){ ctx.restore(); return; }
     ctx.rotate(v.rot);
     ctx.beginPath(); ctx.moveTo(0, -34); ctx.lineTo(3, -24); ctx.lineTo(-3, -24); ctx.closePath();
     ctx.lineJoin = 'round'; ctx.lineWidth = 2; ctx.strokeStyle = P.bg; ctx.stroke();
@@ -258,7 +283,7 @@
                      onSelect: function(pt){ sel.set(pt, 'list'); } });
 
   const gps = MapGps(view, { color: P.green, outline: P.bg,
-    onFix: function(){ MapDiag.clear('GPS-01'); if(driving) drive.fix(gps.pos()); renderHud(); refreshBar(); },
+    onFix: function(){ MapDiag.clear('GPS-01'); if(driving) drive.fix(gps.pos()); rec.fix(gps.pos()); renderHud(); refreshBar(); },
     onError: function(t){ MapDiag.raise('GPS-01', t); refreshBar(); },
     compassTurn: function(){ return (window.orientation != null ? window.orientation : screen.orientation ? screen.orientation.angle : 0) + turn; },
     anchor: function(){ return driving ? DRIVE_Y : 0.5; } });
@@ -310,7 +335,11 @@
       ui.preOri = ori;
       setOri('gps');
     }
-    else{ drive.clear(); setOri(ui.preOri || 'nup'); }
+    else{
+      drive.clear(); setOri(ui.preOri || 'nup');
+      rec.stop();                                      // RTE finns bara i DRIVING: spara nu
+      if(rec.state() === 'done') openSave(null);
+    }
     saveUi(); refreshBar(); renderHud(); view.redraw();
   }
 
@@ -382,7 +411,11 @@
   const slotNow = function(d){ return driving && d.drive || d; };
   const SLOTS = [
     { label: 'MAP', panel: 'map' },
-    { label: 'NAV', panel: 'nav', also: 'goto' },
+    { label: 'NAV', panel: 'nav', also: 'goto',
+      // Vit = spelar in (langden over knappen), gul = inspelningen ar inte sparad an
+      drive: { label: 'RTE', panel: 'rte', also: 'rsave', on: function(){ return rec.state() === 'rec'; },
+        warn: function(){ return rec.state() === 'done'; },
+        note: function(){ return rec.state() === 'rec' ? fmtDist(rec.cur().len) : ''; } } },
     {},
     {},
     { label: 'GPS', on: function(){ return gps.on(); },
@@ -469,12 +502,14 @@
     $(d.side ? 'm-side' : 'm-bar').appendChild(d.el);
   });
   function refreshBar(){
+    $('m-app').classList.toggle('drive', driving);     // storre traffytor (mobile.css)
     SLOTS.forEach(function(d){
       const s = slotNow(d);
       const label = typeof s.label === 'function' ? s.label() : s.label || '';
       const open = !!s.panel && (panel === s.panel || panel === s.also);
       if(d.el.firstChild.textContent !== label) d.el.firstChild.textContent = label;
       d.el.style.visibility = label ? '' : 'hidden';
+      d.el.classList.toggle('empty', !label);
       d.el.style.color = s.color ? s.color() : '';
       d.el.lastChild.textContent = s.note ? s.note() : '';
       d.el.classList.toggle('current', open);
@@ -554,8 +589,8 @@
   // ---- Paneler ----
   // MAP och NAV ar lador: den svarta marginalen vaxer uppat och kartan syns. GOTO ligger overst, dar
   // tangentbordet inte tacker faltet. OPTN och DIAG tacker hela skarmen.
-  const DRAWER = { map: 'drawer', nav: 'drawer', goto: 'drawer top' };
-  function showPanel(name){ panel = name; layrOpen = false; renderPanel(); refreshBar(); }
+  const DRAWER = { map: 'drawer', nav: 'drawer', rte: 'drawer', goto: 'drawer top', rsave: 'drawer top' };
+  function showPanel(name){ panel = name; layrOpen = selOpen = false; renderPanel(); refreshBar(); }
   function renderPanel(){
     const el = $('m-panel');
     el.hidden = !panel;
@@ -576,6 +611,26 @@
   const setDim = function(d){ dim = Math.max(1, Math.min(10, dim + d)); applyBase(); again(); };
   $('m-dim-up').addEventListener('click', function(){ setDim(1); });
   $('m-dim-dn').addEventListener('click', function(){ setDim(-1); });
+  // RTE: sparformularet, for en ny inspelning (r = null) eller en sparad rutt (EDIT)
+  let selOpen = false, draft = null;                   // draft: { id, name, stars, len, sure }
+  function openSave(r){
+    if(r) draft = { id: r.id, name: r.name, stars: r.stars, len: r.len };
+    else if(!draft || draft.id || draft.t !== rec.cur().t){
+      const t = new Date(rec.cur().t), z = function(n){ return String(n).padStart(2, '0'); };
+      draft = { id: null, t: rec.cur().t, len: rec.cur().len, stars: 0,
+                name: t.getFullYear() + '-' + z(t.getMonth() + 1) + '-' + z(t.getDate()) + ' ' + z(t.getHours()) + z(t.getMinutes()) };
+    }
+    draft.sure = false;
+    showPanel('rsave');
+  }
+  function saveRoute(){
+    const name = draft.name.trim() || 'ROUTE';
+    const ok = draft.id ? rec.update(draft.id, name, draft.stars) : rec.save(name, draft.stars);
+    if(!ok){ MapDiag.raise('RTE-01'); return; }        // gul OPTN, formularet star kvar
+    MapDiag.clear('RTE-01');
+    draft = null;
+    showPanel(null); view.redraw();
+  }
   const again = function(){ saveUi(); renderPanel(); refreshBar(); };
   const textEl = function(parent, cls, text){ const d = document.createElement('div'); d.className = cls; d.textContent = text; parent.appendChild(d); return d; };
   const rowsEl = function(parent, cls){ const d = document.createElement('div'); d.className = cls || 'm-rows'; parent.appendChild(d); return d; };
@@ -658,6 +713,55 @@
         textEl(b, '', pt.name);
         textEl(b, 'm-crd', MapCoords.format(fmt, pt.lat, pt.lon));
         rows.appendChild(b);
+      });
+    },
+    // SEL: sparade rutter, tryck = visa/dolj pa kartan. REC: spela in, tryck igen = stoppa och spara.
+    rte: function(el){
+      if(selOpen){
+        const rows = rowsEl(el), cur = routeSel();
+        if(!rec.list().length) textEl(rows, 'm-none', 'NO ROUTES');
+        rec.list().forEach(function(r){
+          const b = document.createElement('button');
+          b.className = 'm-btn m-pt ' + choice(r === cur);
+          b.addEventListener('click', function(){
+            ui.rteId = r === cur ? null : r.id;
+            if(r !== cur && ori !== 'gps'){ const p = MapRec.line(r)[0]; view.setCenter(p[1], p[0], view.zoom); }
+            view.redraw(); again();
+          });
+          textEl(b, 'm-no', r.stars ? r.stars + '/5' : '-');
+          textEl(b, '', r.name);
+          textEl(b, 'm-crd', fmtDist(r.len));
+          rows.appendChild(b);
+          if(r === cur) button(rows, 'EDIT', '', '', function(){ openSave(r); });
+        });
+      }
+      const keys = rowsEl(el, 'm-keys m-two'), st = rec.state();
+      button(keys, 'SEL', '', toggle(selOpen), function(){ selOpen = !selOpen; again(); });
+      button(keys, st === 'done' ? 'SAVE' : 'REC', '', st === 'done' ? 'warn' : toggle(st === 'rec'), function(){
+        if(st === 'off'){ gps.setOn(true); rec.start(); rec.fix(gps.pos()); showPanel(null); return; }
+        rec.stop();
+        if(rec.state() === 'done') openSave(null); else showPanel(null);   // kortare an 10 m: inget att spara
+        view.redraw();
+      });
+    },
+    rsave: function(el){
+      const f = document.createElement('form'), inp = document.createElement('input');
+      inp.className = 'm-input'; inp.placeholder = 'NAME'; inp.value = draft.name; inp.maxLength = 40;
+      inp.setAttribute('enterkeyhint', 'done'); inp.setAttribute('autocorrect', 'off'); inp.spellcheck = false;
+      inp.addEventListener('input', function(){ draft.name = inp.value; });
+      f.addEventListener('submit', function(ev){ ev.preventDefault(); inp.blur(); });
+      f.appendChild(inp); el.appendChild(f);
+      textEl(el, 'm-value', fmtDist(draft.len));
+      const g = rowsEl(el, 'm-stars');
+      [1, 2, 3, 4, 5].forEach(function(n){
+        button(g, String(n), '', choice(draft.stars === n), function(){ draft.stars = draft.stars === n ? 0 : n; again(); });
+      });
+      const r = rowsEl(el, 'm-grid2');
+      button(r, 'SAVE', '', '', saveRoute);
+      button(r, draft.sure ? 'SURE' : 'DEL', '', draft.sure ? 'warn' : '', function(){   // tva tryck raderar
+        if(!draft.sure){ draft.sure = true; again(); return; }
+        if(!draft.id) rec.discard(); else if(!rec.remove(draft.id)){ MapDiag.raise('RTE-01'); return; }
+        draft = null; showPanel(null); view.redraw();
       });
     },
     goto: function(el){

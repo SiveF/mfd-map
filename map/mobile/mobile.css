@@ -8,7 +8,7 @@ body{ display:block; }
 /* Utan detta gar det inte att skriva i falt pa iOS (style.css: user-select none). */
 input{ -webkit-user-select:text; user-select:text; }
 
-#m-app{ position:absolute; inset:0; display:flex; flex-direction:column;
+#m-app{ position:absolute; inset:0; display:flex; flex-direction:column; --m-pad:22px;
         --sa-t:env(safe-area-inset-top); --sa-r:env(safe-area-inset-right); --sa-b:env(safe-area-inset-bottom); --sa-l:env(safe-area-inset-left); }
 /* Vriden av app.js (OPTN SCREEN): telefonens kanter hamnar pa andra sidor av innehallet */
 #m-app.rot90{ --sa-t:env(safe-area-inset-right); --sa-r:env(safe-area-inset-bottom); --sa-b:env(safe-area-inset-left); --sa-l:env(safe-area-inset-top); }
@@ -53,6 +53,7 @@ input{ -webkit-user-select:text; user-select:text; }
 .m-slot span{ padding:1px 3px; border:1px solid transparent; }
 .m-slot.on span{ background:var(--c-white); color:var(--bg); }
 .m-slot.current span{ border-color:var(--c-white); background:rgba(var(--green-rgb),.13); }
+.m-slot.on.current span{ background:var(--c-white); }
 .m-slot.warn span{ background:var(--c-yellow); color:var(--bg); }
 /* Avlasning over knappen (GPS: felmarginal | tid sedan fix) */
 .m-slot small{ position:absolute; bottom:100%; left:50%; transform:translateX(-50%); white-space:nowrap; font-size:14px;
@@ -93,13 +94,16 @@ input{ -webkit-user-select:text; user-select:text; }
 #m-panel{ position:absolute; z-index:5; inset:0; background:var(--bg); overflow-y:auto; -webkit-overflow-scrolling:touch;
           padding:calc(10px + var(--sa-t)) calc(10px + var(--sa-r)) 40px calc(10px + var(--sa-l)); }
 #m-panel[hidden]{ display:none; }
-/* Lada: den svarta marginalen vaxer uppat, kartan syns ovanfor. 22 px nederst = GPS-avlasningen och slotarnas traffyta. */
-#m-panel.drawer{ inset:auto 0 0; max-height:60%; padding:10px calc(10px + var(--sa-r)) 22px calc(10px + var(--sa-l)); }
+/* Lada: den svarta marginalen vaxer uppat, kartan syns ovanfor. --m-pad nederst = GPS-avlasningen och slotarnas traffyta. */
+#m-panel.drawer{ inset:auto 0 0; max-height:60%; padding:10px calc(10px + var(--sa-r)) var(--m-pad) calc(10px + var(--sa-l)); }
 #m-panel.drawer.top{ inset:0 0 auto; padding:calc(10px + var(--sa-t)) calc(10px + var(--sa-r)) 10px calc(10px + var(--sa-l)); }
 #m-app.menu #m-side{ display:none; }
-#m-app.menu .m-slot::after{ inset:-20px 0 0; }
+#m-app.menu .m-slot::after{ inset:calc(2px - var(--m-pad)) 0 0; }
 /* MAP-menyns sex knappar: kvar langst ner i ladan aven nar lagren rullas */
-.m-keys{ display:grid; grid-template-columns:repeat(6, 1fr); gap:6px; position:sticky; bottom:-22px; background:var(--bg); padding:6px 0 22px; margin-bottom:-22px; }
+.m-keys{ display:grid; grid-template-columns:repeat(6, 1fr); gap:6px; position:sticky; bottom:calc(-1 * var(--m-pad)); background:var(--bg);
+         padding:6px 0 var(--m-pad); margin-bottom:calc(-1 * var(--m-pad)); }
+.m-keys.m-two{ grid-template-columns:repeat(2, 1fr); }
+.m-stars{ display:grid; grid-template-columns:repeat(5, 1fr); gap:3px; margin:6px 0; }
 .m-keys .m-btn{ height:54px; border:0; background:rgba(var(--green-rgb),.13); }   /* nastan kvadratiska i staende lage */
 /* Ljusstyrkan, dar vansterkantens oversta slot annars ar */
 #m-dim{ position:absolute; z-index:3; left:var(--sa-l); top:calc(70px + var(--m-center-h) + var(--sa-t)); width:48px; text-align:center;
@@ -126,3 +130,17 @@ input{ -webkit-user-select:text; user-select:text; }
 .m-form{ display:grid; grid-template-columns:1fr auto; gap:3px; }
 .m-form .m-btn{ min-width:56px; }
 .m-login{ grid-template-columns:1fr; margin-bottom:3px; }
+
+/* DRIVING: storre traffytor, texten ar lika stor. Tomma slots forsvinner sa att de andra delar pa platsen. */
+#m-app.drive{ --m-pad:44px; }
+#m-app.drive .m-slot.empty{ display:none; }
+#m-app.drive #m-bar{ grid-template-columns:repeat(4, 1fr); }
+#m-app.drive.offl #m-bar #m-cncl{ grid-column:4; }
+#m-app.drive:not(.menu) #m-bar .m-slot::after{ inset:-72px 0 0; }
+#m-app.drive #m-side{ bottom:76px; }
+#m-app.drive #m-side .m-slot::after{ inset:0 -66px 0 0; }
+#m-app.drive .m-btn{ min-height:64px; }
+#m-app.drive .m-keys .m-btn{ height:72px; }
+#m-dim button{ position:relative; }
+#m-app.drive #m-dim #m-dim-up::after, #m-app.drive #m-dim #m-dim-dn::after{ content:''; position:absolute; inset:-34px -56px 0 0; }
+#m-app.drive #m-dim #m-dim-dn::after{ inset:0 -56px -34px 0; }
